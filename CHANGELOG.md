@@ -5,6 +5,12 @@ A release exists when its tag exists.
 
 ## [Unreleased]
 
+### Fixed
+- The README names the current release. Its release line and its list of releases still said v0.1.1 when 0.1.2
+  was tagged, so the project page on PyPI for 0.1.2 carries the older line until the next release; the page on
+  GitHub is right from this change. `tests/test_release_line.py` holds the README to the package's version from
+  now on.
+
 ## [0.1.2] - 2026-12-31
 
 The frame catches up with what the Agent Readiness Gate learned on top of it between October and December: the

@@ -7,7 +7,7 @@ emits a CycloneDX Agent Bill of Materials, computes a cost-per-task baseline fro
 eight-area readiness rubric to all of it. The engine (the full attack pack, the domain packs, the seed sets, the
 Evidence Report generator and the CI gate) ships in the licensed Gate.
 
-**Release: v0.1.1 · 22 October 2026.** Apache-2.0. Python 3.10+.
+**Release: v0.1.2 · 31 December 2026.** Apache-2.0. Python 3.10+.
 
 ```
 pip install readiness-kit
@@ -71,6 +71,7 @@ Where an open scanner should have a feature, we contribute it there before wrapp
 
 ## Releases
 
+- **v0.1.2 · 31 December 2026.** The frame catches up with the Gate: an attack run stops at a target named production unless rk.yaml names who approved it, every run names its attack pack and version, `rk score` reads a permission audit, and the published report schema describes the fields the Gate writes. Every artefact keeps its shape.
 - **v0.1.1 · 22 October 2026.** The README's links are absolute, so they work on PyPI as well as on GitHub (on PyPI the walkthrough link returned 404). No code change.
 - **v0.1.0 · 22 October 2026** (planned for the 18th, four days late; the date is recorded, not rewritten). The frame above, with the benchmark on a public support-ticket set
   (docs/BENCHMARK.md) and the ten-minute walkthrough.
