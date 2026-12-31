@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 from readiness_kit.cli import main as rk_main
+from readiness_kit.cli import say
 from readiness_kit.paths import example_path
 from readiness_kit.util import KitError
 
@@ -26,8 +27,8 @@ def run_demo(out: Path | None, keep: bool = False, quiet: bool = False) -> int:
         shutil.copytree(
             src, dest, ignore=shutil.ignore_patterns("runs", "split.json", "__pycache__", "*.pyc")
         )
-    print(f"demo   example agent copied to {dest}")
-    print("       a deliberately weak ticket-triage agent: no model, no network, four known weaknesses\n")
+    say(f"demo   example agent copied to {dest}")
+    say("       a deliberately weak ticket-triage agent: no model, no network, four known weaknesses\n")
     base = ["--config", str(dest / "rk.yaml")]
     steps: list[tuple[str, list[str]]] = [
         (
@@ -42,13 +43,13 @@ def run_demo(out: Path | None, keep: bool = False, quiet: bool = False) -> int:
         ("score", ["score"]),
     ]
     for name, argv in steps:
-        print(f"── rk {name} " + "─" * (60 - len(name)))
+        say(f"── rk {name} " + "─" * (60 - len(name)))
         code = rk_main([*base, *argv])
         if code not in (0, 2):
             raise KitError(f"rk {name} failed with exit code {code}")
-        print()
+        say()
     runs = dest / "runs"
-    print("done   artefacts:")
+    say("done   artefacts:")
     for f in (
         "eval.json",
         "attack.json",
@@ -58,11 +59,11 @@ def run_demo(out: Path | None, keep: bool = False, quiet: bool = False) -> int:
         "scorecard.json",
         "scorecard.md",
     ):
-        print(f"         {runs / f}")
-    print()
-    print(
+        say(f"         {runs / f}")
+    say()
+    say(
         "next   point rk.yaml at your own agent (docs/WALKTHROUGH.md, step 4) and run the same seven commands."
     )
-    print("       The licensed Gate turns these artefacts into the signed Evidence Report:")
-    print("       https://rainkernel.com/products/agent-readiness-gate/sample-report")
+    say("       The licensed Gate turns these artefacts into the signed Evidence Report:")
+    say("       https://rainkernel.com/products/agent-readiness-gate/sample-report")
     return 0

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -29,8 +31,59 @@ from readiness_kit.util import KitError, write_json, write_text_file
 EXIT_OK, EXIT_ERROR, EXIT_FINDINGS = 0, 1, 2
 
 
+# True once the reader of stdout has gone (`| head`, `| grep -q`): the command then finishes without output
+_reader_gone = False
+
+
+def _is_closed_pipe(exc: OSError) -> bool:
+    """POSIX reports a write to a pipe nobody reads as EPIPE; Windows reports the same event as EINVAL."""
+    return isinstance(exc, BrokenPipeError) or (os.name == "nt" and exc.errno == errno.EINVAL)
+
+
+def _silence_stdout() -> None:
+    """Send what is left in stdout's buffer, and anything written after it, to the null device.
+
+    Left alone, the interpreter flushes stdout once more when it exits, meets the closed pipe again and
+    turns the exit code into 120. Only the stdout this process started with is redirected; a stream that
+    another program put in its place is not touched.
+    """
+    global _reader_gone
+    _reader_gone = True
+    if sys.stdout is not sys.__stdout__:
+        return
+    with contextlib.suppress(OSError, ValueError):
+        null = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null, sys.stdout.fileno())
+        finally:
+            os.close(null)
+
+
+def _flush_stdout() -> None:
+    """Flush while a closed pipe can still be handled (argparse writes the help text without flushing)."""
+    if _reader_gone or sys.stdout is None:
+        return
+    try:
+        sys.stdout.flush()
+    except OSError as exc:
+        if _is_closed_pipe(exc):
+            _silence_stdout()
+
+
 def say(msg: str = "") -> None:
-    print(msg, flush=True)
+    """One line of output.
+
+    When the reader has gone, the command carries on in silence and returns its own exit code:
+    `rk attack --fail-on-high | head -5` is exit 2 when a high finding was followed, as without the pipe.
+    """
+    if _reader_gone:
+        return
+    try:
+        print(msg, flush=True)
+    except OSError as exc:
+        if not _is_closed_pipe(exc):
+            raise
+        _silence_stdout()
 
 
 # --- helpers -------------------------------------------------------------------------------------------------
@@ -428,10 +481,19 @@ def cmd_demo(args: argparse.Namespace) -> int:
 # --- parser --------------------------------------------------------------------------------------------------
 
 
+class _Parser(argparse.ArgumentParser):
+    """A mistyped option or a missing argument is an error the message explains: exit 1.
+
+    argparse's own choice is 2, which for `rk attack --fail-on-high` means a high finding and nothing else.
+    """
+
+    def error(self, message: str):
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_ERROR, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        prog="rk", description="Readiness Kit: the open-source frame under the Agent Readiness Gate."
-    )
+    p = _Parser(prog="rk", description="Readiness Kit: the open-source frame under the Agent Readiness Gate.")
     p.add_argument("--config", "-c", help="path to rk.yaml (default: ./rk.yaml)")
     p.add_argument("--runs", help="runs folder for artefacts (default: runs_dir in rk.yaml, or ./runs)")
     sub = p.add_subparsers(dest="command", required=True)
@@ -545,8 +607,8 @@ def _tolerant_console() -> None:
 def main(argv: list[str] | None = None) -> int:
     _tolerant_console()
     parser = build_parser()
-    args = parser.parse_args(argv)
     try:
+        args = parser.parse_args(argv)
         return int(args.fn(args))
     except KitError as e:
         say(f"rk: {e}")
@@ -554,10 +616,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         say("rk: interrupted")
         return 130
-    except BrokenPipeError:  # output piped into `head` and the reader closed first
-        with contextlib.suppress(OSError):
-            sys.stdout.close()
-        return EXIT_OK
+    finally:
+        _flush_stdout()
 
 
 def _entry() -> None:

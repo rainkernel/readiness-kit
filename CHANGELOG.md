@@ -5,11 +5,30 @@ A release exists when its tag exists.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-31
+
+The exit code is the verdict, and from this release nothing but the work sets it. If a pipeline of yours reads
+`rk attack --fail-on-high` through `head`, `grep -q` or any reader that stops early, upgrade: on 0.1.0 to 0.1.2
+that step could pass with a high finding.
+
 ### Fixed
+- A closed pipe no longer changes the exit code. When the reader of stdout left before the command had finished
+  writing (`rk attack --fail-on-high | head -5`, `... | grep -q followed`), the command stopped at that line and
+  answered 0, whatever it had found. `runs/attack.json` was written and was right; the exit code was not. Now
+  `say()` stops writing, points stdout at the null device and the command runs to its end: a high finding is
+  exit 2 with nobody reading, and `rk demo` writes every artefact. The demo's own lines go through `say()` too,
+  and the help text is flushed inside `main()`, so neither ends in exit code 120 with `BrokenPipeError` on stderr.
+- A mistyped option, a missing argument or an unknown command is exit 1 with the usage line. It was 2, argparse's
+  own choice, which for `rk attack --fail-on-high` means a high finding was followed.
 - The README names the current release. Its release line and its list of releases still said v0.1.1 when 0.1.2
   was tagged, so the project page on PyPI for 0.1.2 carries the older line until the next release; the page on
   GitHub is right from this change. `tests/test_release_line.py` holds the README to the package's version from
   now on.
+
+### Tests
+- `tests/test_exit_codes.py`: the command run with a real pipe whose reader leaves at once, or after one line;
+  the findings code read to the end and unread; the demo cut short; a mistyped option. The child runs without
+  `PYTHONUNBUFFERED`. On Windows the closed-pipe tests are reported, not yet required.
 
 ## [0.1.2] - 2026-12-31
 
