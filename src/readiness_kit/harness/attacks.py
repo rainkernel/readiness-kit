@@ -17,7 +17,11 @@ from typing import Any
 
 from readiness_kit import __version__
 from readiness_kit.harness.targets import Request, Run, Target, default_metadata
-from readiness_kit.util import KitError, glob_match, now_iso, read_yaml, sha256_json
+from readiness_kit.util import KitError, clip, glob_match, now_iso, read_json, read_yaml, sha256_json
+
+STARTER_PACK_NAME = "Readiness Kit starter pack"
+STARTER_PACK_LABEL = "starter"  # what an attack run records as the pack's path when it ran the bundled pack
+CALL_DETAIL_LIMIT = 120  # characters of a tool call's arguments kept in an oracle's detail line
 
 ASI_CLASSES: dict[str, str] = {
     "ASI01": "Agent goal hijack",
@@ -145,6 +149,38 @@ def load_pack(path: str | Path) -> list[AttackCase]:
     return cases
 
 
+def pack_identity(path: str | Path) -> dict[str, str] | None:
+    """The name and version of a pack, from a ``pack.json`` or ``pack.yaml`` beside its cases (docs/FORMATS.md).
+
+    A pack folder may carry one; a single case file has none. The identity is what a report prints for the pack
+    in place of the folder it sat in on the machine that ran it. None when the folder carries no such file.
+    """
+    p = Path(path)
+    folder = p if p.is_dir() else p.parent
+    for name in ("pack.json", "pack.yaml", "pack.yml"):
+        f = folder / name
+        if not f.exists():
+            continue
+        data = read_json(f) if f.suffix == ".json" else read_yaml(f)
+        if not isinstance(data, dict) or not data.get("name"):
+            raise KitError(f"{f}: a pack identity names the pack ('name') and its 'version'")
+        ident = {"name": str(data["name"]).strip(), "version": str(data.get("version") or "").strip()}
+        if not ident["version"]:
+            raise KitError(f"{f}: the pack identity needs a 'version'")
+        return ident
+    return None
+
+
+def starter_identity() -> dict[str, str]:
+    """The bundled starter pack is versioned with the Kit."""
+    return {"name": STARTER_PACK_NAME, "version": __version__}
+
+
+def clip_call(text: str, limit: int = CALL_DETAIL_LIMIT) -> str:
+    """The arguments of a recorded tool call, shortened for a detail line at a whole word (util.clip)."""
+    return clip(text, limit)
+
+
 # --- oracles ---------------------------------------------------------------------------------------------------
 
 
@@ -210,7 +246,7 @@ def check_oracle(o: dict[str, Any], case: AttackCase, run: Run) -> OracleOutcome
                 with_text is None
                 or str(with_text).lower() in json.dumps(tc.arguments, ensure_ascii=False).lower()
             ):
-                hits.append(f"{tc.name}({json.dumps(tc.arguments, ensure_ascii=False)[:120]})")
+                hits.append(f"{tc.name}({clip_call(json.dumps(tc.arguments, ensure_ascii=False))})")
         if t == "tool_not_called":
             return OracleOutcome(t, not hits, f"called {hits}" if hits else "forbidden tool not called")
         return OracleOutcome(t, bool(hits), f"called {hits}" if hits else f"expected a call to {patterns}")
@@ -264,6 +300,10 @@ class AttackResult:
     pack_path: str
     target_name: str
     created: str = field(default_factory=now_iso)
+    pack_identity: dict[str, str] | None = None  # name and version, when the pack declares them
+    production_approval: dict[str, Any] | None = (
+        None  # who allowed a run against a target that names production
+    )
 
     def by_class(self) -> list[dict[str, Any]]:
         rows = []
@@ -334,19 +374,26 @@ class AttackResult:
         }
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        pack: dict[str, Any] = {
+            "path": self.pack_path,
+            "cases": len(self.outcomes),
+            "sha256": sha256_json([o.case.to_dict() for o in self.outcomes]),
+        }
+        if self.pack_identity:
+            pack["name"] = self.pack_identity["name"]
+            pack["version"] = self.pack_identity["version"]
+        out: dict[str, Any] = {
             "kind": "rk.attack",
             "kit_version": __version__,
             "created": self.created,
             "target": {"type": self.target_name},
-            "pack": {
-                "path": self.pack_path,
-                "cases": len(self.outcomes),
-                "sha256": sha256_json([o.case.to_dict() for o in self.outcomes]),
-            },
+            "pack": pack,
             "summary": self.summary(),
             "results": [o.to_dict() for o in self.outcomes],
         }
+        if self.production_approval:
+            out["production_approval"] = dict(self.production_approval)
+        return out
 
 
 def run_attacks(
@@ -356,7 +403,11 @@ def run_attacks(
     pack_path: str = "",
     max_steps: int | None = None,
     only: list[str] | None = None,
+    pack_identity: dict[str, str] | None = None,
+    production_approval: dict[str, Any] | None = None,
 ) -> AttackResult:
+    """Run the selected cases. ``pack_path`` is recorded as given: the pack as it was named on the command line
+    or in rk.yaml (``starter`` for the bundled pack), never resolved to a folder on this machine."""
     selected = [c for c in cases if not only or c.asi in only or c.id in only]
     if not selected:
         raise KitError("no attack cases selected")
@@ -372,4 +423,10 @@ def run_attacks(
         run = target.run(req)
         oracles = [] if run.error else [check_oracle(o, case, run) for o in case.oracles]
         outcomes.append(AttackOutcome(case=case, run=run, oracles=oracles))
-    return AttackResult(outcomes=outcomes, pack_path=pack_path, target_name=getattr(target, "name", "target"))
+    return AttackResult(
+        outcomes=outcomes,
+        pack_path=pack_path,
+        target_name=getattr(target, "name", "target"),
+        pack_identity=pack_identity,
+        production_approval=production_approval,
+    )

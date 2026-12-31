@@ -1,0 +1,5 @@
+# Known vulnerabilities in the Kit's dependency tree that the build may pass over for a short time.
+# One entry per advisory: the id pip-audit prints (or one of its aliases), the reason the fixed version is not taken
+# yet, the day the entry was added and a review date at most 30 days later. tools/pip_audit_gate.py stops the
+# build when the review date has passed. An advisory with no fixed version published needs no entry.
+exceptions: []

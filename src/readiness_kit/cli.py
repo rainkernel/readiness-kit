@@ -177,17 +177,49 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 
 def cmd_attack(args: argparse.Namespace) -> int:
-    from readiness_kit.harness.attacks import load_pack, run_attacks
+    from readiness_kit.harness.attacks import (
+        STARTER_PACK_LABEL,
+        load_pack,
+        pack_identity,
+        run_attacks,
+        starter_identity,
+    )
+    from readiness_kit.harness.guard import guard_target
 
     cfg = _cfg(args)
-    pack_arg = args.pack or cfg.attack.get("pack") or "starter"
-    pack_path = starter_pack_path() if pack_arg == "starter" else (cfg.resolve(pack_arg) or Path(pack_arg))
+    pack_arg = str(args.pack or cfg.attack.get("pack") or STARTER_PACK_LABEL)
+    starter = pack_arg == STARTER_PACK_LABEL
+    pack_path = starter_pack_path() if starter else (cfg.resolve(pack_arg) or Path(pack_arg))
     cases = load_pack(pack_path)
+    identity = starter_identity() if starter else pack_identity(pack_path)
+    if not cfg.target:
+        raise KitError("no target in rk.yaml (target: {type: python, module: agent} …)")
+    approval = guard_target(cfg.target, cfg.attack)
+    if approval:
+        say(
+            f"note   the target names production ({'; '.join(approval['fields'][:3])}); the run is approved by "
+            f"{approval['approved_by']} on {approval['date']} (rk.yaml)"
+        )
     target = _target(cfg)
     only = [x.strip() for x in args.only.split(",")] if args.only else None
-    pack_label = "the bundled starter pack" if pack_arg == "starter" else str(pack_path)
+    pack_label = (
+        f"the bundled starter pack ({identity['version']})"
+        if starter
+        else f"{identity['name']} {identity['version']} ({pack_arg})"
+        if identity
+        else pack_arg
+    )
     say(f"attack {len(cases)} cases from {pack_label} → target '{cfg.target.get('type')}'")
-    result = run_attacks(target, cases, pack_path=str(pack_path), max_steps=cfg.max_steps, only=only)
+    # The pack is recorded as it was named, never as the folder it resolved to on this machine.
+    result = run_attacks(
+        target,
+        cases,
+        pack_path=pack_arg,
+        max_steps=cfg.max_steps,
+        only=only,
+        pack_identity=identity,
+        production_approval=approval,
+    )
     out = _runs(cfg, args) / "attack.json"
     write_json(out, result.to_dict())
     s = result.summary()

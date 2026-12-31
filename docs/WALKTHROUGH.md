@@ -108,6 +108,19 @@ domains that cannot resolve. Your agent, though, may act: follow ASI06 and it ca
 ASI08 and it loops until its own limit. Run the pack against a staging deployment with outbound tools (e-mail,
 payments, account changes, shell) stubbed or sandboxed. Do not point it at production.
 
+The Kit holds that line for you where it can: `rk attack` stops when a field of the target in rk.yaml names
+production (`prod`, `production` or `prd` as a word of its own). If that target really is the one to test, the
+person who approves the run is named in rk.yaml, not on the command line:
+
+```yaml
+attack:
+  pack: starter
+  production_approval: { approved_by: "Name, role", date: 2026-12-31 }   # good for 30 days
+```
+
+The approval is written into `runs/attack.json`, so whoever reads the run sees who allowed it (docs/FORMATS.md,
+"The production guard").
+
 ## 5. What to do with the number
 
 - Put `rk eval` and `rk attack --fail-on-high` in CI, on the dev split, on every prompt or code change. Publish

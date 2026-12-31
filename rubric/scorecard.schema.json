@@ -18,7 +18,8 @@
     },
     "total": { "type": "integer", "minimum": 0, "maximum": 100 },
     "coverage": { "type": "object", "properties": { "measured": { "type": "integer" }, "declared": { "type": "integer" }, "mixed": { "type": "integer" }, "not_measured": { "type": "integer" } } },
-    "findings": { "type": "object", "required": ["high", "medium", "low"], "properties": { "high": { "type": "integer" }, "medium": { "type": "integer" }, "low": { "type": "integer" } } },
+    "findings": { "type": "object", "description": "Findings of the attack pack and the scanners", "required": ["high", "medium", "low"], "properties": { "high": { "type": "integer" }, "medium": { "type": "integer" }, "low": { "type": "integer" } } },
+    "permission_findings": { "type": "object", "description": "Findings of the permission audit when permissions.json was in the runs folder; absent otherwise. Kept apart from `findings` so a reader can tell the attack classes from the identity checks", "required": ["high", "medium", "low"], "properties": { "high": { "type": "integer" }, "medium": { "type": "integer" }, "low": { "type": "integer" } } },
     "areas": {
       "type": "array",
       "minItems": 8,

@@ -138,3 +138,15 @@ def glob_match(name: str, pattern: str) -> bool:
     from fnmatch import fnmatchcase
 
     return fnmatchcase(name.lower(), pattern.lower())
+
+
+def clip(text: str, limit: int) -> str:
+    """``text`` shortened for a detail line: cut at the last whole word before ``limit`` and closed with three
+    dots, so a reader sees that it was shortened and never a word cut in half. Unchanged when it fits."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    cut = head.rfind(" ")
+    if cut > limit // 2:
+        head = head[:cut]
+    return head.rstrip(" ,;:") + " ..."

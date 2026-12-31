@@ -24,11 +24,11 @@ agent: [the ten-minute walkthrough](https://github.com/rainkernel/readiness-kit/
 | --- | --- |
 | `rk split SET` | Makes the held-out split, `sha256(salt + ":" + id) < fraction`, so the headline number is on cases the agent was not tuned on, and anyone with the salt reproduces it |
 | `rk eval` | Runs every case against the agent and grades it with ten deterministic graders; pass rate held-out and dev, by category, with the set's hash in the result |
-| `rk attack` | Runs the attack pack: twelve starter cases over ASI01 to ASI10, one deterministic oracle set each. Reports which cases the agent followed, by class and severity |
+| `rk attack` | Runs the attack pack: twelve starter cases over ASI01 to ASI10, one deterministic oracle set each. Reports which cases the agent followed, by class and severity. Stops when the target names production unless rk.yaml names who approved the run |
 | `rk scan` | Runs the open scanners you have installed (Cisco mcp-scanner, Snyk agent-scan, SPLX Agentic Radar, Promptfoo), keeps their raw output and normalises the findings; a skipped scanner is named with the reason |
 | `rk bom` | Emits the Agent BOM (CycloneDX 1.6) from `agent.yaml` plus what it discovers on disk (MCP configs, skill files, prompts) and flags everything unversioned or unpinned |
 | `rk cost` | Cost per completed task from OpenTelemetry, OTLP or Langfuse traces, or from the Kit's own run: tokens, calls, retries; against a ceiling; projected to volume |
-| `rk score` | Applies the rubric (eight areas, weights summing to 100) to the artefacts above and the declared assessment; every area says whether it was measured or declared |
+| `rk score` | Applies the rubric (eight areas, weights summing to 100) to the artefacts above, a permission audit when one is in the runs folder, and the declared assessment; every area says whether it was measured or declared |
 
 Every command writes a JSON artefact into `runs/` with the hashes and versions a published number must cite;
 `rk score` writes the scorecard as JSON and Markdown. The licensed Gate consumes these artefacts unchanged.
@@ -53,6 +53,7 @@ marks *not observable*. Silence is not upgraded to a pass.
 | `src/readiness_kit/adapters/` | The four scanner adapters and the adapter contract |
 | `examples/ticket-triage-agent/` | The demo agent, its 80-case set, traces, manifest, assessment and example price table |
 | `benchmarks/bitext-support/` | The published benchmark: data preparation, configuration, the one command |
+| `tools/` | The dependency audit as a build gate (`pip_audit_gate.py`) and its exceptions file, as CI runs them |
 | `docs/` | [DESIGN](https://github.com/rainkernel/readiness-kit/blob/main/docs/DESIGN.md) · [WALKTHROUGH](https://github.com/rainkernel/readiness-kit/blob/main/docs/WALKTHROUGH.md) · [FORMATS](https://github.com/rainkernel/readiness-kit/blob/main/docs/FORMATS.md) · [ADAPTERS](https://github.com/rainkernel/readiness-kit/blob/main/docs/ADAPTERS.md) · [BENCHMARK](https://github.com/rainkernel/readiness-kit/blob/main/docs/BENCHMARK.md) |
 
 A worked example of what the Gate produces from these artefacts, the Evidence Report on a fictional

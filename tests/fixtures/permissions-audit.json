@@ -1,0 +1,45 @@
+{
+  "kind": "gate.permissions",
+  "gate_version": "0.4.0",
+  "created": "2026-12-31T06:00:00Z",
+  "provider": "aws",
+  "basis": "measured",
+  "platform": "AWS",
+  "account": "111122223333",
+  "as_of": "2026-12-20",
+  "principal": {"type": "role", "name": "triage-agent-runtime"},
+  "agent": {"name": "ticket-triage-agent", "version": "0.3.0", "tools": 7},
+  "rules": {"rotation_days": 90, "unused_days": 90},
+  "checks": [
+    {
+      "id": "PA-01",
+      "name": "Least privilege",
+      "status": "finding",
+      "severity": "high",
+      "finding": "The role triage-agent-runtime is allowed 6 services, 4 of them with every action; the declared need of its 7 tools is 8 actions in 4 services.",
+      "fix": "Replace the wildcard grants with the actions the tools need, on named resources."
+    },
+    {
+      "id": "PA-02",
+      "name": "Dedicated identity",
+      "status": "pass",
+      "finding": "Only one service can assume the role triage-agent-runtime."
+    },
+    {
+      "id": "PA-03",
+      "name": "Credential rotation",
+      "status": "not_measured",
+      "finding": "The snapshot holds no credential report."
+    },
+    {
+      "id": "PA-04",
+      "name": "Decommissioning",
+      "status": "finding",
+      "severity": "high",
+      "finding": "1 identity of this agent that should be gone still exists: the role triage-agent-runtime-v1, declared retired.",
+      "fix": "Delete the retired identities and their keys."
+    }
+  ],
+  "summary": {"checks": 4, "findings": 2, "high": 2, "medium": 0, "low": 0, "passed": 1, "not_measured": 1},
+  "limits": ["The audit reads identity policies and trust policies; it does not evaluate resource policies or conditions."]
+}

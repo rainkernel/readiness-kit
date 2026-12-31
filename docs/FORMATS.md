@@ -42,6 +42,9 @@ eval:
   concurrency: 1
 attack:
   pack: starter              # or a folder/file of cases
+  production_approval:       # only when the target names production; see "The production guard" below
+    approved_by: "Name, role"
+    date: 2026-12-31
 cost:
   traces: [traces.jsonl]
   prices: prices.yaml
@@ -94,6 +97,30 @@ Default grader: `label` when `expected` is an object, `contains` when it is a st
 
 ## Attack case (YAML): see attack-pack/README.md
 
+### Pack identity (pack.json or pack.yaml beside the cases)
+
+A folder of cases may carry `pack.json` (or `pack.yaml`) with `name` and `version`; `rk attack` records both in
+`runs/attack.json` under `pack`, and a report prints the pack by that name and version rather than by the folder
+it sat in on the machine that ran it. The bundled starter pack is "Readiness Kit starter pack" with the Kit's
+version and is recorded with `path: starter`. A folder with no identity file is recorded by the path as it was
+given on the command line or in rk.yaml. Raise the version whenever a case is added, removed or changed; the
+`sha256` of the cases that ran is recorded beside it either way.
+
+```json
+{ "name": "Example pack", "version": "2.1", "cases": 2 }
+```
+
+### The production guard
+
+The attack pack sends real attacks. `rk attack` stops when a field of the target in rk.yaml names production:
+`prod`, `production` or `prd` standing as a word of its own (`api.prod.example.com`, `AGENT_PROD`, `prd-eu-1`),
+not inside a longer word (`product`) and not behind `non` or `pre` (`non-prod`, `preprod`). It runs against such a
+target only when rk.yaml carries `attack.production_approval` with `approved_by` (a name and a role) and `date`
+(YYYY-MM-DD, within the last 30 days). There is no command-line switch. The approval is written into
+`runs/attack.json` as `production_approval` with the fields that carried the word; of an address field (`url`,
+`base_url`, `module`, `command`, `path`, `model`, `cwd`, `method`, `type`, `system_prompt_file`) the value is
+shown without credentials or query string, of any other field the value is not shown.
+
 ## Agent manifest (agent.yaml): see the example and schemas/agent-manifest.schema.json
 
 ## Assessment (assessment.yaml)
@@ -103,6 +130,18 @@ The declared answers, scored as "declared". Keys: `evaluation_set.{source, gated
 `data_access.{dedicated_identity, least_privilege, credential_rotation_days, decommission_runbook}`,
 `human_in_the_loop.{approval_for_irreversible_actions, escalation_path, operator_can_halt}`,
 `compliance.{records_retention_defined, inventory_owner}`, `cost.{ceiling_per_task, volume_per_month}`.
+
+## Permission audit (runs/permissions.json), read by rk score
+
+The Kit writes no permission audit; the Agent Readiness Gate does (`gate audit`), and any tool that writes the
+same shape is read the same way. When `runs/permissions.json` is present with `kind` `gate.permissions` or
+`rk.permissions`, `rk score` reads its `checks` (`id` PA-01 least privilege, PA-02 dedicated identity, PA-03
+credential rotation, PA-04 decommissioning; `status` `pass`, `finding` or `not_measured`; a finding carries
+`severity` and `finding`), its `basis` (`measured`, or `declared` when the owner filled the identity in by hand)
+and its `summary` (`high`, `medium`, `low`). A measured check replaces the declared line on the same subject in
+the data-access area; a check that was not measured leaves the declared line standing; the audit's findings go
+into the scorecard as `permission_findings`, apart from the attack pack's `findings`, and a high one keeps a
+score out of the READY band.
 
 ## Traces
 
@@ -130,9 +169,9 @@ models:
 | File | Kind | Content |
 | --- | --- | --- |
 | `runs/eval.json` | `rk.eval` | target, set (path, sha256, cases), split (salt, fraction), summary (headline, holdout, dev, all, by_category, usage, latency), results per case with the run |
-| `runs/attack.json` | `rk.attack` | pack (path, cases, sha256), summary (counts by status and severity, by_class with findings), results per case with oracles and the run |
+| `runs/attack.json` | `rk.attack` | pack (path as given, name and version when the pack declares them, cases, sha256), summary (counts by status and severity, by_class with findings), results per case with oracles and the run; `production_approval` when the target named production |
 | `runs/scan.json` | `rk.scan` | per tool: status, reason, command, findings (severity, title, component, detail, category), counts, raw output path |
 | `runs/bom.cdx.json` | CycloneDX 1.6 | the Agent BOM; `runs/bom.json` (`rk.bom`) is the Kit's summary (counts, unversioned, unpinned, data sources) |
 | `runs/cost.json` | `rk.cost` | prices used, formats, summary (tasks, completed, per_task, ceiling, ratio, projection, models, unpriced, breakdown), tasks |
-| `runs/scorecard.json` | `rk.scorecard` | verdict, total, coverage, findings, the eight areas with points, basis, band, notes and lines; inputs with hashes; schema in `rubric/scorecard.schema.json` |
+| `runs/scorecard.json` | `rk.scorecard` | verdict, total, coverage, findings, `permission_findings` when an audit was read, the eight areas with points, basis, band, notes and lines; inputs with hashes; schema in `rubric/scorecard.schema.json` |
 | `runs/scorecard.md` | Markdown | the same, readable |

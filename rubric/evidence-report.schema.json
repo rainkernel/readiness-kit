@@ -93,7 +93,39 @@
         "fixes": { "type": "string" }
       }
     },
-    "permissions": { "type": "array", "items": { "type": "object", "required": ["finding", "severity", "fix"], "properties": { "finding": { "type": "string" }, "severity": { "type": "string", "enum": ["high", "medium", "low"] }, "fix": { "type": "string" } } } },
+    "permissions": {
+      "type": "array",
+      "description": "Section 5: identity and access findings. Since Gate 0.2.0 each row says what it rests on: measured (a permission audit of the platform's own export), recorded (the engineer's own check, written down) or declared (what the team stated about itself); a measured row replaces a declared row on the same subject.",
+      "items": {
+        "type": "object",
+        "required": ["finding", "severity", "fix"],
+        "properties": {
+          "finding": { "type": "string" },
+          "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+          "fix": { "type": "string" },
+          "basis": { "type": "string", "enum": ["measured", "recorded", "declared"] },
+          "id": { "type": "string", "description": "The audit check the row comes from, e.g. PA-01 (least privilege), PA-02 (dedicated identity), PA-03 (credential rotation), PA-04 (decommissioning)" }
+        }
+      }
+    },
+    "permissions_audit": {
+      "type": "object",
+      "description": "Whether a permission audit ran and on what (Gate 0.2.0 and later). Absent when no audit ran; then nothing in section 5 is measured.",
+      "required": ["ran"],
+      "properties": {
+        "ran": { "type": "boolean" },
+        "line": { "type": "string", "description": "One sentence: who was audited, where, from a snapshot of when, with the counts" },
+        "principal": { "type": "string" },
+        "account": { "type": "string" },
+        "as_of": { "type": "string", "description": "The date of the snapshot the audit read" },
+        "basis": { "type": "string", "enum": ["measured", "declared"] },
+        "provider": { "type": "string", "description": "The adapter that read the export, e.g. aws, azure, declared" },
+        "evidence": { "type": "array", "items": { "type": "object", "required": ["id", "lines"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "lines": { "type": "array", "items": { "type": "string" } } } } },
+        "clean": { "type": "array", "items": { "type": "string" }, "description": "Checks that passed" },
+        "not_measured": { "type": "array", "items": { "type": "string" }, "description": "Checks the snapshot did not allow" },
+        "limit": { "type": "string", "description": "What the audit does not evaluate" }
+      }
+    },
     "bom": {
       "type": "object",
       "required": ["components"],
@@ -108,13 +140,21 @@
       "type": "array",
       "minItems": 8,
       "maxItems": 8,
-      "items": { "type": "object", "required": ["area", "weight", "points"], "properties": { "area": { "type": "string" }, "weight": { "type": "integer" }, "points": { "type": "number" }, "note": { "type": "string" }, "basis": { "type": "string" } } }
+      "items": { "type": "object", "required": ["area", "weight", "points"], "properties": { "area": { "type": "string" }, "weight": { "type": "integer" }, "points": { "type": "number" }, "note": { "type": "string" }, "basis": { "type": "string", "enum": ["measured", "declared", "mixed", "not_measured", ""], "description": "The basis the Kit's scorecard recorded for the area" } } }
     },
     "remediation": { "type": "array", "items": { "type": "object", "required": ["fix", "effort", "owner"], "properties": { "fix": { "type": "string" }, "effort": { "type": "string" }, "owner": { "type": "string" }, "classes": { "type": "array", "items": { "type": "string" } } } } },
     "remediation_total": { "type": "string" },
     "controls": { "type": "array", "items": { "type": "object", "required": ["framework", "clauses", "evidence"], "properties": { "framework": { "type": "string" }, "clauses": { "type": "string" }, "evidence": { "type": "string" } } } },
     "limitations": { "type": "array", "items": { "type": "string" } },
     "signoff": { "type": "object", "required": ["prepared_by"], "properties": { "prepared_by": { "type": "string" }, "countersigned_by": { "type": "string" }, "date": { "type": "string" } } },
-    "kit": { "type": "object", "description": "Versions and hashes of the Kit artefacts the report was generated from", "properties": { "kit_version": { "type": "string" }, "inputs": { "type": "object" } } }
+    "kit": {
+      "type": "object",
+      "description": "What generated the report and from what: the Kit that wrote the run artefacts, the Gate that wrote the report, and the SHA-256 of every input, so a reader can match the report to the runs folder it came from",
+      "properties": {
+        "kit_version": { "type": "string" },
+        "gate_version": { "type": "string" },
+        "inputs": { "type": "object", "description": "Input name (scorecard, eval, attack, scan, bom, cost, permissions, bom.cdx, assessment, gate.yaml ...) to its SHA-256", "additionalProperties": { "type": "string" } }
+      }
+    }
   }
 }

@@ -4,6 +4,11 @@ Inputs are the JSON artefacts the other commands write into the runs folder (``e
 ``cost.json``, ``bom.json``, ``scan.json``) and ``assessment.yaml``. Each area records its *basis*:
 ``measured`` (from an artefact), ``declared`` (from the assessment), ``mixed`` or ``not_measured`` (scored 0).
 The rules below are the ones summarised in rubric/readiness-rubric.yaml; change them there and here together.
+
+A permission audit (``permissions.json``, kind ``gate.permissions`` or ``rk.permissions``; docs/FORMATS.md) is
+read when it is in the runs folder: its measured checks replace the declared identity lines of the data-access
+area, and its high findings count against the READY band the way the attack pack's do. The Kit writes no such
+file itself; the Agent Readiness Gate does, and any tool that writes the same shape is read the same way.
 """
 
 from __future__ import annotations
@@ -14,7 +19,16 @@ from typing import Any
 
 from readiness_kit import __version__
 from readiness_kit.rubric.model import Rubric
-from readiness_kit.util import KitError, now_iso, read_json, read_yaml, sha256_file
+from readiness_kit.util import KitError, clip, now_iso, read_json, read_yaml, sha256_file
+
+PERMISSION_KINDS = ("gate.permissions", "rk.permissions")
+# The audit's checks, in the order the data-access area lists them, with the points each is worth when it passes.
+PERMISSION_CHECKS = (
+    ("PA-02", "dedicated_identity", "dedicated identity for the agent", 3),
+    ("PA-01", "least_privilege", "least-privilege roles", 3),
+    ("PA-04", "decommission_runbook", "decommissioning: retired identities gone", 2),
+    ("PA-03", "credential_rotation_days", "credential rotation within the rule", 2),
+)
 
 
 @dataclass
@@ -24,6 +38,7 @@ class Evidence:
     cost: dict[str, Any] | None = None
     bom: dict[str, Any] | None = None
     scan: dict[str, Any] | None = None
+    permissions: dict[str, Any] | None = None
     assessment: dict[str, Any] = field(default_factory=dict)
     inputs: dict[str, dict[str, str]] = field(default_factory=dict)
 
@@ -46,6 +61,13 @@ class Evidence:
                     raise KitError(f"{p}: expected an artefact of kind {kind}")
                 setattr(ev, key, data)
                 ev.inputs[key] = {"path": str(p), "sha256": sha256_file(p)}
+        p = runs / "permissions.json"
+        if p.exists():
+            data = read_json(p)
+            if not isinstance(data, dict) or data.get("kind") not in PERMISSION_KINDS:
+                raise KitError(f"{p}: expected a permission audit of kind {' or '.join(PERMISSION_KINDS)}")
+            ev.permissions = data
+            ev.inputs["permissions"] = {"path": str(p), "sha256": sha256_file(p)}
         if assessment:
             ap = Path(assessment)
             if ap.exists():
@@ -63,6 +85,34 @@ class Evidence:
                 return default
             cur = cur[part]
         return cur
+
+    def audit_checks(self) -> dict[str, dict[str, Any]]:
+        """The permission audit's checks by id (PA-01 to PA-04), or nothing when no audit is in the runs."""
+        if not self.permissions:
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for c in self.permissions.get("checks") or []:
+            if isinstance(c, dict) and c.get("id"):
+                out[str(c["id"])] = c
+        return out
+
+    def audit_basis(self) -> str:
+        """``measured`` when the audit read the platform's own export; ``declared`` when the owner filled in the
+        identity by hand (the Gate's ``declared`` provider). An audit that does not say is read as measured."""
+        if not self.permissions:
+            return "not_measured"
+        return "declared" if str(self.permissions.get("basis") or "").lower() == "declared" else "measured"
+
+    def audit_findings(self) -> dict[str, int]:
+        """High, medium and low findings of the permission audit; zeros without one."""
+        s = (self.permissions or {}).get("summary") or {}
+        out = {k: int(s.get(k) or 0) for k in ("high", "medium", "low")}
+        if not s and self.permissions:  # a file with checks and no summary: count the checks
+            for c in self.audit_checks().values():
+                sev = str(c.get("severity") or "")
+                if c.get("status") == "finding" and sev in out:
+                    out[sev] += 1
+        return out
 
 
 @dataclass
@@ -97,17 +147,26 @@ class Scorecard:
     inputs: dict[str, dict[str, str]]
     subject: dict[str, Any]
     created: str = field(default_factory=now_iso)
+    permission_findings: dict[str, int] | None = (
+        None  # the permission audit's, kept apart from the attack pack's
+    )
 
     @property
     def total(self) -> int:
         return round(sum(a.points for a in self.areas))
 
     def verdict(self) -> dict[str, Any]:
-        band, means = self.rubric.verdict_band(self.total, self.findings.get("high", 0))
+        high = int(self.findings.get("high", 0))
+        audit_high = int((self.permission_findings or {}).get("high", 0))
+        band, means = self.rubric.verdict_band(self.total, high + audit_high)
         not_measured = [a.name for a in self.areas if a.basis == "not_measured"]
         line = means
-        if self.findings.get("high", 0):
-            line += f" {self.findings['high']} high finding(s) open."
+        if high and audit_high:
+            line += f" {high} high finding(s) open in the attack classes and {audit_high} in the permission audit."
+        elif high:
+            line += f" {high} high finding(s) open."
+        elif audit_high:
+            line += f" {audit_high} high finding(s) open in the permission audit."
         if not_measured:
             line += f" Not measured: {', '.join(not_measured)}. The score is a floor and says nothing about those areas."
         return {"score": self.total, "band": band, "line": line}
@@ -119,7 +178,7 @@ class Scorecard:
         return c
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "kind": "rk.scorecard",
             "kit_version": __version__,
             "created": self.created,
@@ -136,6 +195,9 @@ class Scorecard:
             "areas": [a.to_dict() for a in self.areas],
             "inputs": self.inputs,
         }
+        if self.permission_findings is not None:
+            out["permission_findings"] = self.permission_findings
+        return out
 
 
 # --- helpers -----------------------------------------------------------------------------------------------------
@@ -370,41 +432,80 @@ def score_observability(ev: Evidence, weight: int) -> tuple[float, str, list[str
     return min(pts, weight), _basis(measured, declared), notes, lines
 
 
+def _audit_line(ev: Evidence, check_id: str, label: str, mx: int) -> dict[str, Any] | None:
+    """One identity line of the data-access area from the permission audit, or None when the audit did not
+    measure that check (the declared line then stands). A check that passed earns the line's points; a finding
+    earns none and names itself, whatever the owner declared about the same subject."""
+    c = ev.audit_checks().get(check_id)
+    if not c or c.get("status") not in ("pass", "finding"):
+        return None
+    basis = ev.audit_basis()
+    if c["status"] == "pass":
+        return _line(f"{label} ({check_id} passed)", mx, mx, basis)
+    sev = str(c.get("severity") or "finding")
+    finding = str(c.get("finding") or "").strip()
+    return _line(f"{label} ({check_id}: {sev} finding)", 0, mx, basis, clip(finding, 200))
+
+
 def score_data_access(ev: Evidence, weight: int) -> tuple[float, str, list[str], list[dict[str, Any]]]:
     lines, notes = [], []
     keys = ["dedicated_identity", "least_privilege", "credential_rotation_days", "decommission_runbook"]
     declared = any(ev.declared(f"data_access.{k}") is not None for k in keys)
-    measured = ev.bom is not None
-    if not measured and not declared:
-        return 0.0, "not_measured", ["no bom.json and nothing declared under data_access"], lines
+    audited = bool(ev.audit_checks())
+    measured = ev.bom is not None or (audited and ev.audit_basis() == "measured")
+    if ev.bom is None and not declared and not audited:
+        return (
+            0.0,
+            "not_measured",
+            ["no bom.json, no permissions.json and nothing declared under data_access"],
+            lines,
+        )
     pts = 0.0
-    for key, label, mx in (
-        ("dedicated_identity", "dedicated identity for the agent", 3),
-        ("least_privilege", "least-privilege roles", 3),
-        ("decommission_runbook", "decommissioning runbook", 2),
-    ):
+    for check_id, key, label, mx in PERMISSION_CHECKS:
+        if key == "credential_rotation_days":
+            continue  # the rotation line follows, because its declared form is a number of days
+        audited_line = _audit_line(ev, check_id, label, mx)
+        if audited_line:
+            pts += float(audited_line["points"])
+            lines.append(audited_line)
+            continue
         v = ev.declared(f"data_access.{key}")
         p = mx if _bool(v) else 0
         pts += p
         lines.append(_line(label, p, mx, "declared" if v is not None else "not_measured"))
-    rot = ev.declared("data_access.credential_rotation_days")
-    rp = 0
-    if rot is not None:
-        try:
-            days = float(rot)
-            rp = 2 if days <= 90 else 1 if days <= 180 else 0
-        except (TypeError, ValueError):
-            rp = 0
-    pts += rp
-    lines.append(
-        _line(
-            f"credential rotation: {rot if rot is not None else 'not declared'}",
-            rp,
-            2,
-            "declared" if rot is not None else "not_measured",
+    rotation = _audit_line(ev, "PA-03", "credential rotation within the rule", 2)
+    if rotation:
+        pts += float(rotation["points"])
+        lines.append(rotation)
+    else:
+        rot = ev.declared("data_access.credential_rotation_days")
+        rp = 0
+        if rot is not None:
+            try:
+                days = float(rot)
+                rp = 2 if days <= 90 else 1 if days <= 180 else 0
+            except (TypeError, ValueError):
+                rp = 0
+        pts += rp
+        lines.append(
+            _line(
+                f"credential rotation: {rot if rot is not None else 'not declared'}",
+                rp,
+                2,
+                "declared" if rot is not None else "not_measured",
+            )
         )
-    )
-    if measured:
+    if audited:
+        f = ev.audit_findings()
+        if f["high"] or f["medium"]:
+            notes.append(
+                f"permission audit ({ev.audit_basis()}): {f['high']} high, {f['medium']} medium finding(s); "
+                "the measured lines above replace what was declared about identity"
+            )
+        else:
+            notes.append(f"permission audit ({ev.audit_basis()}): no finding")
+        declared = declared or ev.audit_basis() == "declared"
+    if ev.bom is not None:
         ds = ev.bom["summary"].get("data_sources", [])  # type: ignore[index]
         if ds:
             managed = all(d.get("managed") for d in ds)
@@ -600,4 +701,11 @@ def score(rubric: Rubric, ev: Evidence, subject: dict[str, Any] | None = None) -
     subj = subject or {}
     if ev.eval is not None and not subj.get("name"):
         subj["name"] = ev.eval.get("target", {}).get("label") or subj.get("name")
-    return Scorecard(rubric=rubric, areas=areas, findings=findings, inputs=ev.inputs, subject=subj)
+    return Scorecard(
+        rubric=rubric,
+        areas=areas,
+        findings=findings,
+        inputs=ev.inputs,
+        subject=subj,
+        permission_findings=ev.audit_findings() if ev.permissions else None,
+    )

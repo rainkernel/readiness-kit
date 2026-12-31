@@ -5,6 +5,48 @@ A release exists when its tag exists.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-31
+
+The frame catches up with what the Agent Readiness Gate learned on top of it between October and December: the
+pack named in the run, the production guard, a permission audit in the scorecard, and the published report schema
+describing what the Gate now writes. Every artefact keeps its shape; a Gate that reads 0.1.1 artefacts reads these.
+
+### Added
+- `rk attack` stops when a field of the target in rk.yaml names production (`prod`, `production` or `prd` as a
+  word of its own; not `product`, `non-prod` or `preprod`). It runs against such a target only when rk.yaml
+  carries `attack.production_approval` with `approved_by` (a name and a role) and `date` (within 30 days); there
+  is no command-line switch. The approval is written into `runs/attack.json` with the fields that carried the
+  word; of an address field the value is shown without credentials or query, of any other field it is not shown.
+- The pack is named in the run. `runs/attack.json` records `pack.name` and `pack.version` from a `pack.json` (or
+  `pack.yaml`) beside the cases; the bundled starter pack is "Readiness Kit starter pack" with the Kit's version.
+  `pack.path` is now the pack as it was named on the command line or in rk.yaml (`starter` for the bundled pack),
+  no longer the folder it resolved to on the machine that ran it.
+- `rk score` reads a permission audit when `runs/permissions.json` is in the runs folder (kind `gate.permissions`,
+  as the Gate writes it, or `rk.permissions`). Its checks replace the declared identity lines of the data-access
+  area: PA-02 dedicated identity, PA-01 least privilege, PA-04 decommissioning, PA-03 credential rotation; a check
+  that passed earns the line's points, a finding earns none and names itself, a check the audit could not measure
+  leaves the declared line standing. The audit's findings go into the scorecard as `permission_findings`, apart
+  from the attack pack's `findings`, and a high one keeps a score out of the READY band, as the rubric's
+  high-finding rule now says. The Kit writes no audit itself.
+- The published Evidence Report schema describes the fields the Gate has written since 0.2.0: `permissions[].basis`
+  (measured, recorded, declared) and `permissions[].id`; `permissions_audit` (whether an audit ran, on what, its
+  evidence, what was clean and what was not measured); `scorecard[].basis`; `kit.gate_version` and `kit.inputs`
+  as the SHA-256 per input. `rk validate report` checks a Gate report against it.
+- The dependency audit in CI is a gate: `tools/pip_audit_gate.py` stops the build on a known vulnerability with a
+  fixed version, unless `tools/pip-audit-exceptions.yaml` names the advisory with a reason and a review date at
+  most 30 days out; a vulnerability with no fix yet is printed and does not stop the build.
+- CI runs on Python 3.15 (pre-release) beside 3.10 to 3.14.
+
+### Changed
+- A recorded tool call in an oracle's detail line is cut at a whole word and closed with three dots when it is
+  longer than the limit (120 characters); 0.1.1 cut it where the limit fell, often inside a word. The same rule
+  shortens the audit's finding in a scorecard line.
+- `rubric/readiness-rubric.yaml`: the data-access area is measured by the BOM and by a permission audit when one
+  is present; the high-finding rule names the attack pack, the scanners and the permission audit. Weights,
+  bands and the rubric version are unchanged.
+- docs/FORMATS.md: the pack identity file, the production guard, the permission audit as an input of `rk score`,
+  and the new fields of the attack artefact and the scorecard.
+
 ## [0.1.1] - 2026-10-22
 
 ### Fixed

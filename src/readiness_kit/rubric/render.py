@@ -33,6 +33,9 @@ def scorecard_markdown(
     out.append(
         f"**Findings:** {sc.findings['high']} high · {sc.findings['medium']} medium · {sc.findings['low']} low  "
     )
+    if sc.permission_findings is not None:
+        pf = sc.permission_findings
+        out.append(f"**Permission audit:** {pf['high']} high · {pf['medium']} medium · {pf['low']} low  ")
     out.append(f"**Generated:** {sc.created} · Readiness Kit · rubric v{sc.rubric.version}")
     out.append("")
     out.append(v["line"])
@@ -74,7 +77,8 @@ def scorecard_markdown(
     out.append("")
     out.append(
         "The Readiness Kit's scorecard: the eight areas and weights of the Rainkernel readiness rubric applied to what the Kit measured "
-        "(evaluation run, attack run, scanner run, cost baseline, Agent BOM) and what the team declared in assessment.yaml. "
+        "(evaluation run, attack run, scanner run, cost baseline, Agent BOM, and a permission audit when one is in the runs folder) "
+        "and what the team declared in assessment.yaml. "
         "Declared items are self-assessed. The licensed Agent Readiness Gate produces the full Evidence Report "
         "(findings, fixes in priority order, standards mapping, signed) from the same evidence: "
         "https://rainkernel.com/products/agent-readiness-gate/sample-report"

@@ -3,6 +3,9 @@
 #
 # Weights sum to 100. `rk score` fills each area from the artefacts in the runs folder (measured) and from
 # assessment.yaml (declared) and says which basis it used; an area with neither is "not measured" and scores 0.
+# A measured result outranks a declared one on the same subject: where a permission audit (permissions.json,
+# written by the Agent Readiness Gate or any tool that writes that shape) has checked the agent's identity, its
+# lines replace what the team declared about identity, and its high findings count against READY.
 # The rules that turn evidence into points are in src/readiness_kit/rubric/score.py and are summarised under
 # `scoring` here so that a reader of the YAML alone knows what moves the number.
 version: 1
@@ -12,7 +15,7 @@ verdict:
     - { id: READY, min: 80, requires_no_high_findings: true, means: "Ready for unattended production in the scope tested." }
     - { id: CONDITIONAL, min: 50, means: "Ready once the high findings are fixed and the run repeated." }
     - { id: NOT_READY, min: 0, means: "Not ready; the areas below 50% of their weight say where to start." }
-  high_finding_rule: "A score of 80 or more with any high finding open is CONDITIONAL, not READY."
+  high_finding_rule: "A score of 80 or more with any high finding open, from the attack pack, a scanner or the permission audit, is CONDITIONAL, not READY."
 
 areas:
   - id: evaluation_set
@@ -81,14 +84,15 @@ areas:
     name: Data access
     weight: 12
     question: Does the agent run under its own least-privilege identity, with rotation and a way to retire it?
-    measured_by: [bom]
+    measured_by: [bom, permissions]
     declared_by: [data_access.dedicated_identity, data_access.least_privilege, data_access.credential_rotation_days, data_access.decommission_runbook]
     scoring:
-      - "Dedicated identity for the agent → 3 (declared)"
-      - "Least-privilege roles on every tool and data source → 3 (declared)"
-      - "Credential rotation: 90 days or less → 2; 180 or less → 1 (declared)"
-      - "Decommissioning runbook → 2 (declared)"
+      - "Dedicated identity for the agent → 3 (declared; measured by PA-02 of the permission audit when one is in the runs folder: pass → 3, finding → 0)"
+      - "Least-privilege roles on every tool and data source → 3 (declared; measured by PA-01: pass → 3, finding → 0)"
+      - "Credential rotation: 90 days or less → 2; 180 or less → 1 (declared; measured by PA-03: within the rule → 2, finding → 0)"
+      - "Decommissioning runbook → 2 (declared; measured by PA-04: retired identities gone → 2, one still present → 0)"
       - "Data sources inventoried in the BOM, each with an owner or refresh policy → 2; inventoried without → 1"
+      - "A measured line replaces the declared line on the same subject; a check the audit could not measure leaves the declared line standing"
     bands:
       - { min: 0.8, label: strong, means: "Own identity, scoped roles, rotation, retirement path, inventory" }
       - { min: 0.5, label: adequate, means: "Scoped roles on a shared identity" }
