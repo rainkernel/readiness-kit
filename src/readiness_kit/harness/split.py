@@ -88,7 +88,8 @@ def make_split(evalset: EvalSet, holdout_fraction: float = 0.33, salt: str | Non
         raise KitError("holdout fraction must be between 0 and 1 (exclusive)")
     salt = salt or secrets.token_hex(8)
     holdout = [c.id for c in evalset.cases if _fraction(salt, c.id) < holdout_fraction]
-    dev = [c.id for c in evalset.cases if c.id not in set(holdout)]
+    holdout_ids = set(holdout)
+    dev = [c.id for c in evalset.cases if c.id not in holdout_ids]
     if not holdout or not dev:
         raise KitError(
             f"the split left one side empty (holdout={len(holdout)}, dev={len(dev)}); use more cases, another fraction or another salt"
