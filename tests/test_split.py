@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from readiness_kit.harness.evalset import load_evalset
+from readiness_kit.harness.evalset import Case, EvalSet, load_evalset
 from readiness_kit.harness.split import Split, load_split, make_split, save_split
 from readiness_kit.util import KitError
 
@@ -64,3 +64,29 @@ def test_bad_fraction_rejected(example: Path) -> None:
     es = load_evalset(example / "evalset.jsonl")
     with pytest.raises(KitError):
         make_split(es, holdout_fraction=1.0)
+
+
+class _HashCountingId(str):
+    calls = 0
+
+    def __hash__(self) -> int:
+        type(self).calls += 1
+        return super().__hash__()
+
+
+@pytest.mark.parametrize("size", [64, 256])
+def test_split_hashes_ids_linearly_and_preserves_order(size: int) -> None:
+    ids = [f"case-{i:04d}" for i in range(size, 0, -1)]
+    rule = Split(salt="stable", holdout_fraction=0.33, holdout=[], dev=[])
+    expected_holdout = [cid for cid in ids if rule.side(cid) == "holdout"]
+    expected_dev = [cid for cid in ids if rule.side(cid) == "dev"]
+    counted = EvalSet(cases=[Case(id=_HashCountingId(cid), input="example") for cid in ids])
+    _HashCountingId.calls = 0
+
+    actual = make_split(counted, salt="stable")
+
+    assert actual.holdout == expected_holdout
+    assert actual.dev == expected_dev
+    # Membership checks and construction of the cached sets are linear in the case count.
+    # Rebuilding the holdout set for every case hashes its ids quadratically.
+    assert _HashCountingId.calls <= 3 * size
